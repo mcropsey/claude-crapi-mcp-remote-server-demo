@@ -293,9 +293,12 @@ async def list_tools():
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "limit":  {"type": "integer", "description": "Posts per page (crAPI caps at 50). Default 30.", "minimum": 1},
-                    "offset": {"type": "integer", "description": "Starting offset for pagination. Default 0.", "minimum": 0},
-                    "all":    {"type": "boolean", "description": "Follow next_offset and return every post (ignores limit/offset paging)."},
+                    # Accept strings too: the Claude Desktop remote-devices bridge
+                    # delivers argument values as strings ("200", "true"), which a
+                    # strict integer/boolean schema would reject before the handler.
+                    "limit":  {"type": ["integer", "string"], "description": "Posts per page (crAPI caps at 50). Default 30."},
+                    "offset": {"type": ["integer", "string"], "description": "Starting offset for pagination. Default 0."},
+                    "all":    {"type": ["boolean", "string"], "description": "If true, walk next_offset and return every post (ignores limit/offset paging)."},
                 },
             },
         ),
@@ -667,35 +670,60 @@ async def call_tool(name: str, arguments: dict):
 
         # ── Community / Posts ──────────────────────────────────────────────────
         if name == "get_recent_posts":
-            try:
-                recent_url = f"{API_BASE}/community/api/v2/community/posts/recent"
+            recent_url = f"{API_BASE}/community/api/v2/community/posts/recent"
 
+            # The Claude Desktop remote-devices bridge delivers args as strings
+            # ("200", "true"), while direct HTTP callers send native JSON types.
+            # Coerce both before use; a bad value returns a clear error, not a 500.
+            def _as_int(key):
+                if key not in arguments or arguments[key] is None:
+                    return None
+                try:
+                    return int(str(arguments[key]).strip())
+                except (TypeError, ValueError):
+                    raise ValueError(f"'{key}' must be an integer, got {arguments[key]!r}")
+
+            def _as_bool(val):
+                if isinstance(val, bool):
+                    return val
+                if val is None:
+                    return False
+                return str(val).strip().lower() in ("true", "1", "yes")
+
+            try:
+                want_all = _as_bool(arguments.get("all"))
+                limit = _as_int("limit")
+                offset = _as_int("offset")
+            except ValueError as e:
+                return [types.TextContent(type="text", text=f"Error: {e}")]
+
+            try:
                 # all=true -> walk every page via next_offset and aggregate.
-                if arguments.get("all"):
+                if want_all:
                     all_posts = []
-                    offset = 0
+                    page_offset = 0
                     while True:
                         r = await client.get(
                             recent_url,
                             headers=auth_headers(),
-                            params={"limit": 50, "offset": offset},
+                            params={"limit": 50, "offset": page_offset},
                         )
                         r.raise_for_status()
                         page = r.json()
                         all_posts.extend(page.get("posts", []))
                         nxt = page.get("next_offset")
-                        if nxt is None or nxt == offset:
+                        if nxt is None or nxt == page_offset:
                             break
-                        offset = nxt
+                        page_offset = nxt
                     return ok({"posts": all_posts, "total": len(all_posts)})
 
                 # Single page: forward limit/offset only when supplied so the
                 # bare call keeps crAPI's default-30 behaviour.
                 params = {}
-                if "limit" in arguments:
-                    params["limit"] = arguments["limit"]
-                if "offset" in arguments:
-                    params["offset"] = arguments["offset"]
+                if limit is not None:
+                    params["limit"] = limit
+                if offset is not None:
+                    params["offset"] = offset
                 r = await client.get(
                     recent_url,
                     headers=auth_headers(),
