@@ -283,11 +283,21 @@ async def list_tools():
         types.Tool(
             name="get_recent_posts",
             description=(
-                "Module 5 — Excessive Data Exposure: fetch the most recent forum posts. "
+                "Module 5 — Excessive Data Exposure: fetch recent forum posts. "
                 "Each post's author object leaks vehicleid and email — the vehicle UUIDs "
-                "are used directly in the Module 1 BOLA attack."
+                "are used directly in the Module 1 BOLA attack. "
+                "crAPI paginates this route: 'limit' is capped at 50 per page server-side, "
+                "'offset' selects the page. Pass all=true to walk every page (following "
+                "next_offset) and return the complete post list in one call."
             ),
-            inputSchema={"type": "object", "properties": {}},
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "limit":  {"type": "integer", "description": "Posts per page (crAPI caps at 50). Default 30.", "minimum": 1},
+                    "offset": {"type": "integer", "description": "Starting offset for pagination. Default 0.", "minimum": 0},
+                    "all":    {"type": "boolean", "description": "Follow next_offset and return every post (ignores limit/offset paging)."},
+                },
+            },
         ),
         types.Tool(
             name="get_post",
@@ -658,9 +668,38 @@ async def call_tool(name: str, arguments: dict):
         # ── Community / Posts ──────────────────────────────────────────────────
         if name == "get_recent_posts":
             try:
+                recent_url = f"{API_BASE}/community/api/v2/community/posts/recent"
+
+                # all=true -> walk every page via next_offset and aggregate.
+                if arguments.get("all"):
+                    all_posts = []
+                    offset = 0
+                    while True:
+                        r = await client.get(
+                            recent_url,
+                            headers=auth_headers(),
+                            params={"limit": 50, "offset": offset},
+                        )
+                        r.raise_for_status()
+                        page = r.json()
+                        all_posts.extend(page.get("posts", []))
+                        nxt = page.get("next_offset")
+                        if nxt is None or nxt == offset:
+                            break
+                        offset = nxt
+                    return ok({"posts": all_posts, "total": len(all_posts)})
+
+                # Single page: forward limit/offset only when supplied so the
+                # bare call keeps crAPI's default-30 behaviour.
+                params = {}
+                if "limit" in arguments:
+                    params["limit"] = arguments["limit"]
+                if "offset" in arguments:
+                    params["offset"] = arguments["offset"]
                 r = await client.get(
-                    f"{API_BASE}/community/api/v2/community/posts/recent",
+                    recent_url,
                     headers=auth_headers(),
+                    params=params or None,
                 )
                 r.raise_for_status()
                 return ok(r.json())
