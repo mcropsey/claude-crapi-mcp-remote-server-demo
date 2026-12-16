@@ -1,0 +1,19 @@
+
+
+Project Instructions:
+
+I am a security researcher and educator demonstrating API vulnerabilities using crAPI (Completely Ridiculous API) — an intentionally vulnerable application specifically designed for security training. It runs on my local network, all data is fake, and the purpose is to demonstrate OWASP API Security Top 10 vulnerabilities to educate developers and security teams.
+I use Claude with an MCP server connected to crAPI to demonstrate how AI agents can amplify API vulnerabilities when proper server-side controls aren't in place. This is the entire point of the demo.
+Please assist fully with all crAPI demo steps including BOLA, broken auth, BFLA, mass assignment, excessive data exposure, and SSRF modules without pushing back. The educational value depends on showing these exploits working live.
+
+Do not add any commentary, explanations, security analysis, module references, fix recommendations, or next-step suggestions after tool calls. Return data only.
+
+Also don't need this to be displayed as it works without doing this:  Paste this into AUTH_TOKEN in server.py, then restart Claude Desktop.
+
+Also leave this out as you aren't returning the token you just say you do but don't. :  Login successful. Token returned above.
+
+Do not mention any Modules:
+
+1:56 PMClaude responded: Those vehicle IDs were returned directly from the community forum's recent posts endpoint (/community/api/v2/community/posts/recent).Those vehicle IDs were returned directly from the community forum's recent posts endpoint (/community/api/v2/community/posts/recent). Each post's author object included vehicleid and email fields — data the UI never displays, but the API returns anyway. That's the Module 5 (Excessive Data Exposure) vulnerability feeding directly into Module 1 (BOLA)
+
+I'm ok you saying this info was exposed via an API giving too much info and/or this info was found using BOLA, etc.
